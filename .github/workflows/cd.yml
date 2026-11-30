@@ -99,23 +99,6 @@ jobs:
       pnpm_config_pm_on_fail: error
       pnpm_config_verify_deps_before_run: error
     steps:
-      - name: Verify Owner approval for this run
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          gh api "$run" |
-            jq -e '(now - (.created_at | fromdateiso8601)) < 86400' >/dev/null
-          gh api "$run/approvals" |
-            jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
-              --arg approval "GO $RELEASE_SHA wifi-windri/winry $PREVIOUS_DEPLOYMENT" '
-                [.[] | select(any(.environments[]; .name == "production")) | {state, comment, login: .user.login}] ==
-                [{state: "approved", comment: $approval, login: $owner}]
-              ' >/dev/null
-
       - name: Check out authorized main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,6 +121,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
           [[ "$(git rev-parse HEAD)" == "$RELEASE_SHA" ]]
           [[ "$(node --version)" == "v$(node -p 'require("./package.json").engines.node')" ]]
           [[ "$(pnpm --version)" == "$(node -p 'require("./package.json").engines.pnpm')" ]]
@@ -165,6 +149,18 @@ jobs:
           require_current_main() {
             gh api "repos/$GITHUB_REPOSITORY/branches/main" |
               jq -e --arg sha "$RELEASE_SHA" '.protected == true and .commit.sha == $sha' >/dev/null
+          }
+
+          require_owner_approval() {
+            local run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh api "$run" |
+              jq -e '(now - (.created_at | fromdateiso8601)) < 86400' >/dev/null
+            gh api "$run/approvals" |
+              jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
+                --arg approval "GO $RELEASE_SHA wifi-windri/winry $PREVIOUS_DEPLOYMENT" '
+                  [.[] | select(any(.environments[]; .name == "production")) | {state, comment, login: .user.login}] ==
+                  [{state: "approved", comment: $approval, login: $owner}]
+                ' >/dev/null
           }
 
           current_deployment() {
@@ -202,6 +198,7 @@ jobs:
               grep -Fq 'Aplikasi berhasil dimuat' "$RUNNER_TEMP/production-smoke.html"
           }
 
+          require_owner_approval
           require_current_main
           verify_project
           vercel_api "v9/projects/$VERCEL_PROJECT_ID/domains/$PRODUCTION_HOST" |
@@ -241,6 +238,7 @@ jobs:
 
           verify_project
           [[ "$(current_deployment)" == "$PREVIOUS_DEPLOYMENT" ]]
+          require_owner_approval
           require_current_main
           vercel promote "$candidate_id" --yes --scope wifi-windri --token "$VERCEL_TOKEN"
           [[ "$(current_deployment)" == "$candidate_id" ]]
