@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HUSKY: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+      pnpm_config_pm_on_fail: error
+      pnpm_config_verify_deps_before_run: error
+    steps:
+      - name: Check out tested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require clean-install inputs
+        shell: bash
+        run: |
+          missing=0
+          for file in pnpm-workspace.yaml pnpm-lock.yaml; do
+            if [[ ! -f "$file" ]]; then
+              printf '::error::Missing %s required for a clean CI install.\n' "$file"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "12.24.0"
+          run_install: false
+          cache: false
+
+      - name: Verify pnpm install policy
+        shell: bash
+        run: |
+          for key in engineStrict strictPeerDependencies strictDepBuilds; do
+            if [[ "$(pnpm config get --json "$key")" != true ]]; then
+              printf '::error::Expected workspace setting %s=true.\n' "$key"
+              exit 1
+            fi
+          done
+
+          if [[ "$(pnpm config get --json permissions)" != null ]]; then
+            echo "::error::Review the pnpm permissions override before running CI."
+            exit 1
+          fi
+
+          pnpm config get --json allowBuilds | node -e '
+            const builds = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (builds?.prisma !== false || builds?.["@prisma/engines"] !== false) {
+              console.error("::error::CI requires explicit Prisma lifecycle denials.");
+              process.exit(1);
+            }
+          '
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Check formatting
+        run: pnpm run format:check
+
+      - name: Generate Next.js types
+        run: pnpm run typegen
+
+      - name: Check types
+        run: pnpm run typecheck
+
+      - name: Run unit tests
+        run: pnpm run test
+
+      - name: Build
+        run: pnpm run build

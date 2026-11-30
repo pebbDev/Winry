@@ -1,0 +1,6 @@
+engineStrict: true
+strictPeerDependencies: true
+strictDepBuilds: true
+allowBuilds:
+  "@prisma/engines": false
+  prisma: false

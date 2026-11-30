@@ -1,0 +1,10 @@
+.artifacts/
+.next/
+node_modules/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+!.env.example
+/.artifacts/
+/test-results/
+/docs/
