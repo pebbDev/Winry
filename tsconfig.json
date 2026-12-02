@@ -31,5 +31,5 @@
     "**/*.tsx",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", ".artifacts"]
+  "exclude": ["node_modules"]
 }
